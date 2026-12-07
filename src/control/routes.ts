@@ -99,6 +99,7 @@ const InboundSchema = z
     list_reply: z
       .object({ id: z.string(), title: z.string(), description: z.string().optional() })
       .optional(),
+    nfm_reply: z.object({ response_json: z.string() }).strict().optional(),
   })
   // `.strict()`, like every other control schema: an ignored typo leaves the
   // caller believing they configured something they did not. It also keeps
@@ -277,12 +278,18 @@ function messageContent(input: z.infer<typeof InboundSchema>): InboundContent {
       interactive: { type: 'list_reply', list_reply: input.list_reply },
     }
   }
+  if (input.nfm_reply) {
+    return {
+      type: 'interactive',
+      interactive: { type: 'nfm_reply', nfm_reply: input.nfm_reply },
+    }
+  }
   if (typeof input.text === 'string') {
     return { type: 'text', text: { body: input.text } }
   }
   throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
     details:
-      'Provide one of `text`, `image`, `video`, `document`, `audio`, `sticker`, `location`, `contacts`, `reaction`, `button`, `button_reply`, `list_reply`, `unsupported`, `edit` or `revoke`',
+      'Provide one of `text`, `image`, `video`, `document`, `audio`, `sticker`, `location`, `contacts`, `reaction`, `button`, `button_reply`, `list_reply`, `nfm_reply`, `unsupported`, `edit` or `revoke`',
   })
 }
 

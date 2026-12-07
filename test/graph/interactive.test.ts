@@ -63,6 +63,92 @@ const listWith = (rowCounts: number[], rowTitle = 'Row') => ({
   },
 })
 
+const locationRequest = (overrides: Record<string, unknown> = {}) => ({
+  type: 'location_request_message',
+  body: { text: 'Please share your current location.' },
+  action: { name: 'send_location' },
+  ...overrides,
+})
+
+const flow = (parameterOverrides: Record<string, unknown> = {}, interactiveOverrides: Record<string, unknown> = {}) => ({
+  type: 'flow',
+  body: { text: 'Submit your distance travelled and night halt details.' },
+  action: {
+    name: 'flow',
+    parameters: {
+      flow_message_version: '3',
+      flow_id: '123456789',
+      flow_cta: 'Open form',
+      flow_token: 'attendance_check-out_123',
+      flow_action: 'navigate',
+      flow_action_payload: { screen: 'CHECKOUT' },
+      ...parameterOverrides,
+    },
+  },
+  ...interactiveOverrides,
+})
+
+describe('location request messages', () => {
+  it('accepts the Cloud API location request shape and retains its wamid', () => {
+    const e = engine()
+    const response = send(e, locationRequest())
+
+    expect(response.messages[0]!.id).toMatch(/^wamid\./)
+    expect(e.state.outbound()[0]!.payload['interactive']).toEqual(locationRequest())
+  })
+
+  it.each([
+    ['missing body', { type: 'location_request_message', action: { name: 'send_location' } }],
+    ['empty body', locationRequest({ body: { text: '' } })],
+    ['wrong action', locationRequest({ action: { name: 'request_location' } })],
+    ['unknown body property', locationRequest({ body: { text: 'Where?', extra: true } })],
+    ['unknown action property', locationRequest({ action: { name: 'send_location', extra: true } })],
+  ])('rejects %s with 100', (_name, interactive) => {
+    expect(codeOf(() => send(engine(), interactive))).toBe(100)
+  })
+})
+
+describe('WhatsApp Flow messages', () => {
+  it.each([
+    ['without initial data', flow()],
+    ['with initial data', flow({ flow_action_payload: { screen: 'CHECKOUT', data: { optional: 'initial data' } } })],
+  ])('accepts a Flow %s', (_name, interactive) => {
+    const e = engine()
+    expect(() => send(e, interactive)).not.toThrow()
+    expect(e.state.outbound()[0]!.payload['interactive']).toEqual(interactive)
+  })
+
+  it.each([
+    ['message version', { flow_message_version: '2' }],
+    ['non-numeric Flow id', { flow_id: 'flow-123' }],
+    ['empty Flow id', { flow_id: '' }],
+    ['wrong action', { flow_action: 'data_exchange' }],
+    ['missing screen', { flow_action_payload: {} }],
+    ['empty screen', { flow_action_payload: { screen: '' } }],
+    ['missing token', { flow_token: '' }],
+    ['non-object data', { flow_action_payload: { screen: 'CHECKOUT', data: [] } }],
+  ])('rejects invalid Flow %s with 100', (_name, overrides) => {
+    expect(codeOf(() => send(engine(), flow(overrides)))).toBe(100)
+  })
+
+  it('rejects an action name other than flow and unknown properties', () => {
+    expect(codeOf(() => send(engine(), flow({}, { action: { name: 'navigate' } })))).toBe(100)
+    expect(codeOf(() => send(engine(), flow({}, { surprise: true })))).toBe(100)
+  })
+
+  it('does not impose a body or token cap absent from this Flow contract', () => {
+    expect(() =>
+      send(
+        engine(),
+        flow(
+          { flow_token: 't'.repeat(5000) },
+          { body: { text: 'b'.repeat(5000) } },
+        ),
+      ),
+    ).not.toThrow()
+  })
+})
+
 describe('reply buttons', () => {
   it('accepts up to three buttons', () => {
     expect(() => send(engine(), buttons(3))).not.toThrow()

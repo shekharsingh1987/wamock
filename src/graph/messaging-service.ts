@@ -439,6 +439,33 @@ export class MessagingService {
     const { type } = options.message
     let content: InboundContent = { ...options.message }
 
+    if (type === 'interactive' && isRecord(content['interactive'])) {
+      const interactive = content['interactive']
+      if (interactive['type'] === 'nfm_reply') {
+        const reply = interactive['nfm_reply']
+        const responseJson = isRecord(reply) ? reply['response_json'] : undefined
+        if (typeof responseJson !== 'string') {
+          throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
+            details: 'Param interactive[nfm_reply][response_json] is required',
+          })
+        }
+        let response: unknown
+        try {
+          response = JSON.parse(responseJson)
+        } catch {
+          throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
+            details: 'Param interactive[nfm_reply][response_json] must contain valid JSON',
+          })
+        }
+        if (!isRecord(response) || Object.keys(response).length === 0) {
+          throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
+            details:
+              'Param interactive[nfm_reply][response_json] must contain a non-empty JSON object',
+          })
+        }
+      }
+    }
+
     if (MEDIA_TYPES[type]) {
       const media = { ...(content[type] as Record<string, unknown> | undefined) }
       const { bytes, ...fields } = media

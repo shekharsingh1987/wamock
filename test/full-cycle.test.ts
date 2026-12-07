@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WamockEngine } from '../src/core/engine.js'
 import { createServer } from '../src/server.js'
 import { verifySignature } from '../src/webhooks/signature.js'
+import { inProcessTransport } from '../src/webhooks/transport.js'
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
 
 /**
@@ -179,5 +180,37 @@ describe('the full lifecycle, with no network', () => {
     const second = await run()
 
     expect(second).toBe(first)
+  })
+
+  it('walks Flow submit → bot reply → outbound text', async () => {
+    const pnid = engine.state.defaultPhoneNumberId
+    engine.deliverer.setTransport(inProcessTransport(async (delivery) => {
+      const value = delivery.payload.entry[0]!.changes[0]!.value
+      if ('messages' in value && value.messages?.[0]?.interactive) {
+        engine.sendMessage(pnid, {
+          messaging_product: 'whatsapp',
+          to: CUSTOMER,
+          type: 'text',
+          text: { body: 'Check-out details recorded.' },
+        })
+      }
+      inbox.push({ body: delivery.body, signature: delivery.signature })
+    }))
+
+    const submitted = await post('/__mock/inbound', {
+      from: CUSTOMER,
+      nfm_reply: {
+        response_json:
+          '{"flow_token":"attendance_check-out_123","km_travelled":"42","night_halt":"yes"}',
+      },
+      context_id: 'wamid.FLOW',
+    })
+    expect(submitted.statusCode).toBe(200)
+
+    expect(engine.state.outbound()).toHaveLength(1)
+    expect(engine.state.outbound()[0]).toMatchObject({
+      type: 'text',
+      payload: { text: { body: 'Check-out details recorded.' } },
+    })
   })
 })

@@ -237,6 +237,42 @@ describe('inbound helpers', () => {
       interactive: { button_reply: { id: 'yes' } },
     })
   })
+
+  it('simulates a Flow reply, preserving response_json and context in the signed webhook', async () => {
+    const deliveries: Array<{ body: string; signature: string | undefined }> = []
+    mock = await createWamock({
+      appSecret: 'flow-secret',
+      onWebhook: (delivery) =>
+        void deliveries.push({ body: delivery.body, signature: delivery.signature }),
+    })
+    const responseJson =
+      '{"flow_token":"attendance_check-out_123","km_travelled":"42","night_halt":"yes"}'
+
+    await mock.inbound({
+      from: '5216691112233',
+      nfmReply: { response_json: responseJson },
+      contextId: 'wamid.FLOW',
+    })
+
+    const message = JSON.parse(deliveries[0]!.body)
+      .entry[0].changes[0].value.messages[0]
+    expect(message).toMatchObject({
+      type: 'interactive',
+      interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
+      context: { id: 'wamid.FLOW' },
+    })
+    expect(deliveries[0]!.signature).toMatch(/^sha256=/)
+  })
+
+  it('rejects a Flow reply that is not a non-empty JSON object', async () => {
+    mock = await createWamock({ appSecret: 's' })
+    await expect(
+      mock.inbound({
+        from: '5216691112233',
+        nfmReply: { response_json: '{}' },
+      }),
+    ).rejects.toMatchObject({ code: 100 })
+  })
 })
 
 describe('inbound helpers — every shorthand reaches its own type', () => {

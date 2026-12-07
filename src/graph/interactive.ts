@@ -40,12 +40,19 @@ function assertLength(value: string, max: number, field: string): void {
   }
 }
 
-function bodyText(interactive: Record<string, unknown>, max: number): void {
+function onlyKeys(value: Record<string, unknown>, allowed: readonly string[], field: string): void {
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key))
+  if (unknown.length > 0) {
+    throw invalid(`Param ${field} has unrecognized key '${unknown[0]}'`)
+  }
+}
+
+function bodyText(interactive: Record<string, unknown>, max?: number): void {
   const body = interactive['body']
   if (!isRecord(body) || typeof body['text'] !== 'string' || body['text'] === '') {
     throw invalid('Param interactive[body][text] is required')
   }
-  assertLength(body['text'], max, 'interactive[body][text]')
+  if (max !== undefined) assertLength(body['text'], max, 'interactive[body][text]')
 }
 
 /** The optional footer and text header every interactive type shares. */
@@ -100,8 +107,84 @@ export function validateInteractive(interactive: unknown): void {
       return validateList(interactive)
     case 'cta_url':
       return validateCtaUrl(interactive)
+    case 'location_request_message':
+      return validateLocationRequest(interactive)
+    case 'flow':
+      return validateFlow(interactive)
     default:
-      throw invalid('Param interactive[type] must be one of {button, list, cta_url}')
+      throw invalid(
+        'Param interactive[type] must be one of {button, list, cta_url, location_request_message, flow}',
+      )
+  }
+}
+
+function validateLocationRequest(interactive: Record<string, unknown>): void {
+  onlyKeys(interactive, ['type', 'body', 'action'], 'interactive')
+  bodyText(interactive)
+  onlyKeys(interactive['body'] as Record<string, unknown>, ['text'], 'interactive[body]')
+
+  const action = interactive['action']
+  if (!isRecord(action)) throw invalid('Param interactive[action] is required')
+  onlyKeys(action, ['name'], 'interactive[action]')
+  if (action['name'] !== 'send_location') {
+    throw invalid("Param interactive[action][name] must be 'send_location'")
+  }
+}
+
+function validateFlow(interactive: Record<string, unknown>): void {
+  onlyKeys(interactive, ['type', 'body', 'action'], 'interactive')
+  bodyText(interactive)
+  onlyKeys(interactive['body'] as Record<string, unknown>, ['text'], 'interactive[body]')
+
+  const action = interactive['action']
+  if (!isRecord(action)) throw invalid('Param interactive[action] is required')
+  onlyKeys(action, ['name', 'parameters'], 'interactive[action]')
+  if (action['name'] !== 'flow') throw invalid("Param interactive[action][name] must be 'flow'")
+
+  const parameters = action['parameters']
+  if (!isRecord(parameters)) throw invalid('Param interactive[action][parameters] is required')
+  onlyKeys(
+    parameters,
+    [
+      'flow_message_version',
+      'flow_id',
+      'flow_cta',
+      'flow_token',
+      'flow_action',
+      'flow_action_payload',
+    ],
+    'interactive[action][parameters]',
+  )
+  if (parameters['flow_message_version'] !== '3') {
+    throw invalid("Param interactive[action][parameters][flow_message_version] must be '3'")
+  }
+  if (typeof parameters['flow_id'] !== 'string' || !/^\d+$/.test(parameters['flow_id'])) {
+    throw invalid('Param interactive[action][parameters][flow_id] must be a non-empty numeric string')
+  }
+  if (typeof parameters['flow_cta'] !== 'string' || parameters['flow_cta'] === '') {
+    throw invalid('Param interactive[action][parameters][flow_cta] is required')
+  }
+  if (typeof parameters['flow_token'] !== 'string' || parameters['flow_token'] === '') {
+    throw invalid('Param interactive[action][parameters][flow_token] is required')
+  }
+  if (parameters['flow_action'] !== 'navigate') {
+    throw invalid("Param interactive[action][parameters][flow_action] must be 'navigate'")
+  }
+
+  const payload = parameters['flow_action_payload']
+  if (!isRecord(payload)) {
+    throw invalid('Param interactive[action][parameters][flow_action_payload] is required')
+  }
+  onlyKeys(payload, ['screen', 'data'], 'interactive[action][parameters][flow_action_payload]')
+  if (typeof payload['screen'] !== 'string' || payload['screen'] === '') {
+    throw invalid(
+      'Param interactive[action][parameters][flow_action_payload][screen] is required',
+    )
+  }
+  if (payload['data'] !== undefined && !isRecord(payload['data'])) {
+    throw invalid(
+      'Param interactive[action][parameters][flow_action_payload][data] must be an object',
+    )
   }
 }
 

@@ -195,6 +195,38 @@ describe('POST /__mock/inbound — each message type', () => {
     expect((await post('/__mock/inbound', { from: CUSTOMER, unsupported: { type: 'edit' } })).statusCode).toBe(200)
     expect(lastMessage()).toMatchObject({ type: 'unsupported', unsupported: { type: 'edit' } })
   })
+
+  it('turns an nfm_reply shorthand into Meta’s signed interactive webhook shape', async () => {
+    const responseJson =
+      '{"flow_token":"attendance_check-out_123","km_travelled":"42","night_halt":"yes"}'
+    const res = await post('/__mock/inbound', {
+      from: CUSTOMER,
+      phone_number_id: engine.state.defaultPhoneNumberId,
+      nfm_reply: { response_json: responseJson },
+      context_id: 'wamid.FLOW_REQUEST',
+    })
+
+    expect(res.statusCode).toBe(200)
+    const message = lastMessage()
+    expect(message).toMatchObject({
+      type: 'interactive',
+      interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
+      context: { from: '15550001111', id: 'wamid.FLOW_REQUEST' },
+    })
+  })
+
+  it('rejects an invalid nfm_reply response_json and unknown nfm fields', async () => {
+    expect((await post('/__mock/inbound', {
+      from: CUSTOMER,
+      nfm_reply: { response_json: '{}' },
+    })).statusCode).toBe(400)
+    const unknown = await post('/__mock/inbound', {
+      from: CUSTOMER,
+      nfm_reply: { response_json: '{"x":1}', extra: true },
+    })
+    expect(unknown.statusCode).toBe(400)
+    expect(unknown.json().error.error_data.details).toContain("extra")
+  })
 })
 
 describe('POST /__mock/quality', () => {

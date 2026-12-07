@@ -82,6 +82,8 @@ export interface InboundOptions {
   text?: string
   buttonReply?: { id: string; title: string }
   listReply?: { id: string; title: string; description?: string }
+  /** A submitted WhatsApp Flow, with Meta's JSON response encoded as a string. */
+  nfmReply?: { response_json: string }
   /**
    * The user's username. It sticks to the user, and hides their phone number
    * from webhooks unless your number was in contact with it in the last 30
@@ -515,6 +517,12 @@ function messageContent(options: InboundOptions): InboundContent {
     return {
       type: 'interactive',
       interactive: { type: 'list_reply', list_reply: options.listReply },
+    }
+  }
+  if (options.nfmReply) {
+    return {
+      type: 'interactive',
+      interactive: { type: 'nfm_reply', nfm_reply: options.nfmReply },
     }
   }
   return { type: 'text', text: { body: options.text ?? '' } }
