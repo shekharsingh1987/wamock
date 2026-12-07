@@ -47,6 +47,33 @@ const REVOKE_WINDOW_MS = 2 * 24 * 60 * 60 * 1000
 /** Media whose caption a customer can edit. */
 const EDITABLE_MEDIA: ReadonlySet<string> = new Set(['image', 'video', 'document'])
 
+function validateFlowReply(message: InboundContent): void {
+  const interactive = message['interactive']
+  if (message.type !== 'interactive' || !isRecord(interactive) || interactive['type'] !== 'nfm_reply') {
+    return
+  }
+  const reply = interactive['nfm_reply']
+  const responseJson = isRecord(reply) ? reply['response_json'] : undefined
+  if (typeof responseJson !== 'string') {
+    throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
+      details: 'Param interactive[nfm_reply][response_json] is required',
+    })
+  }
+  let response: unknown
+  try {
+    response = JSON.parse(responseJson)
+  } catch {
+    throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
+      details: 'Param interactive[nfm_reply][response_json] must contain valid JSON',
+    })
+  }
+  if (!isRecord(response) || Object.keys(response).length === 0) {
+    throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
+      details: 'Param interactive[nfm_reply][response_json] must contain a non-empty JSON object',
+    })
+  }
+}
+
 /** Meta's limit on `biz_opaque_callback_data`. */
 const OPAQUE_DATA_MAX = 512
 
@@ -329,6 +356,8 @@ export class MessagingService {
       })
     }
 
+    validateFlowReply(options.message)
+
     // A customer editing or deleting a message they sent is not them writing
     // to you, so it neither opens nor renews the window. An inference: Meta
     // describes the window as opened when the user messages you, and is
@@ -438,33 +467,6 @@ export class MessagingService {
   #inboundContent(phoneNumberId: string, businessNumber: string, options: SimulateInboundOptions): InboundContent {
     const { type } = options.message
     let content: InboundContent = { ...options.message }
-
-    if (type === 'interactive' && isRecord(content['interactive'])) {
-      const interactive = content['interactive']
-      if (interactive['type'] === 'nfm_reply') {
-        const reply = interactive['nfm_reply']
-        const responseJson = isRecord(reply) ? reply['response_json'] : undefined
-        if (typeof responseJson !== 'string') {
-          throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
-            details: 'Param interactive[nfm_reply][response_json] is required',
-          })
-        }
-        let response: unknown
-        try {
-          response = JSON.parse(responseJson)
-        } catch {
-          throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
-            details: 'Param interactive[nfm_reply][response_json] must contain valid JSON',
-          })
-        }
-        if (!isRecord(response) || Object.keys(response).length === 0) {
-          throw new GraphError(ERROR_CODES.INVALID_PARAMETER, {
-            details:
-              'Param interactive[nfm_reply][response_json] must contain a non-empty JSON object',
-          })
-        }
-      }
-    }
 
     if (MEDIA_TYPES[type]) {
       const media = { ...(content[type] as Record<string, unknown> | undefined) }

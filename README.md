@@ -335,7 +335,7 @@ The returned `mock`:
 
 | Member | What it does |
 |---|---|
-| `inbound({ from, text \| image \| video \| document \| audio \| sticker \| location \| contacts \| reaction \| button \| buttonReply \| listReply, contextId?, name?, username?, referral?, phoneNumberId? })` | A customer writes; opens the 24h window. Media gets a real id that downloads (`bytes`, or a placeholder); `button` is a template quick-reply tap; `contextId` makes it a reply; `username` hides their phone number; `referral` marks a Click-to-WhatsApp ad |
+| `inbound({ from, text \| image \| video \| document \| audio \| sticker \| location \| contacts \| reaction \| button \| buttonReply \| listReply \| nfmReply, contextId?, name?, username?, referral?, phoneNumberId? })` | A customer writes; opens the 24h window. Media gets a real id that downloads (`bytes`, or a placeholder); `button` is a template quick-reply tap; `nfmReply:{response_json}` simulates a WhatsApp Flow submission, preserving Meta's JSON string; `contextId` makes it a reply; `username` hides their phone number; `referral` marks a Click-to-WhatsApp ad |
 | `send({ to \| recipient, text \| template \| interactive, phoneNumberId? })` | Send as your app would, to a phone number or a BSUID; rejects with Meta's error code |
 | `time.advance(ms)` · `time.now()` | Move virtual time; everything due fires |
 | `approveTemplate({ name, language, category?, components? })` | Create a template already APPROVED. With `components`, sends must match its placeholders (132000) |
@@ -476,7 +476,7 @@ right: report it as a fidelity bug.
 
 | Endpoint | Notes |
 |---|---|
-| `POST /{version}/{phone_number_id}/messages` | `text`, `template`, `interactive` (button, list, `cta_url`), `image`, `audio`, `video`, `document`, `sticker`, `location`, `contacts`, `reaction`, addressed by `to` or `recipient` (BSUID), with `context` and `biz_opaque_callback_data` (a string, at most 512 characters). Also mark-as-read, with an optional typing indicator: `{status:"read", message_id, typing_indicator?}` |
+| `POST /{version}/{phone_number_id}/messages` | `text`, `template`, `interactive` (button, list, `cta_url`, `location_request_message`, Flow `flow` with `navigate`), `image`, `audio`, `video`, `document`, `sticker`, `location`, `contacts`, `reaction`, addressed by `to` or `recipient` (BSUID), with `context` and `biz_opaque_callback_data` (a string, at most 512 characters). Also mark-as-read, with an optional typing indicator: `{status:"read", message_id, typing_indicator?}` |
 | `POST /{version}/{waba_id}/message_templates` | → `PENDING`; duplicates return "already exists"; `parameter_format` `named`\|`positional` |
 | `GET /{version}/{waba_id}/message_templates` | Meta's shape: `name`, `parameter_format`, `components`, `language`, `status`, `category`, `id`; `?name=` filters; paged 25 at a time unless `limit` (1 to 100), with `after`/`before` cursors and `paging.next`/`previous`; a cursor naming no template is `131059` from v24 |
 | `DELETE /{version}/{waba_id}/message_templates?name=` | deletes every language |
@@ -502,7 +502,7 @@ Graph routes read a body as what it is labelled, as Meta does.
 
 | Endpoint | Request body | What it does |
 |---|---|---|
-| `POST /__mock/inbound` | `{from, text}` · or one of `image` / `video` / `document` / `audio` / `sticker` (`{caption?, filename?, mime_type?, voice?, animated?, data?}`, `data` the file as base64), `location`, `contacts`, `reaction:{message_id,emoji}`, `button:{payload,text}` (template quick reply), `button_reply:{id,title}`, `list_reply:{id,title,description?}`, `unsupported:{type}`, and on a Coexistence number `edit:{message_id, text | caption}` (within 15 minutes) or `revoke:{message_id}` (within two days), which do not touch the window — plus optional `context_id`, `name`, `username`, `referral`, `phone_number_id` | a customer writes; opens/renews the 24h window |
+| `POST /__mock/inbound` | `{from, text}` · or one of `image` / `video` / `document` / `audio` / `sticker` (`{caption?, filename?, mime_type?, voice?, animated?, data?}`, `data` the file as base64), `location`, `contacts`, `reaction:{message_id,emoji}`, `button:{payload,text}` (template quick reply), `button_reply:{id,title}`, `list_reply:{id,title,description?}`, `nfm_reply:{response_json}` (a non-empty JSON object encoded as a string, as Meta sends it), `unsupported:{type}`, and on a Coexistence number `edit:{message_id, text | caption}` (within 15 minutes) or `revoke:{message_id}` (within two days), which do not touch the window — plus optional `context_id`, `name`, `username`, `referral`, `phone_number_id` | a customer writes; opens/renews the 24h window |
 | `POST /__mock/users/preferences` | `{from, value}` — `stop\|resume`; optional `phone_number_id` | a customer stops or resumes marketing; announces `user_preferences` |
 | `POST /__mock/users/change-number` | `{from, to}`; optional `phone_number_id` | a customer changes numbers; announces a `system` message with the new BSUID |
 | `POST /__mock/statuses` | `{id, status}` where `status` is `sent\|delivered\|read\|played\|failed` (`played` only for audio sent with `voice: true`); `error` (a numeric code) with `failed`, and only with it | force a message to a status Meta would not produce on its own |
@@ -525,6 +525,21 @@ Every body is validated strictly: an unexpected key is rejected and named, so a
 typo does not look like it worked. `{messageId, status}` on `/__mock/statuses`
 answers `id: Required; Unrecognized key(s) in object: 'messageId'` rather than
 leaving you to guess.
+
+To simulate a submitted Flow, pass the encoded response JSON exactly as Meta
+delivers it. The same shape is accepted by `mock.inbound` as `nfmReply`:
+
+```bash
+curl -X POST localhost:4004/__mock/inbound \
+  -d '{"from":"5215555000001","phone_number_id":"200000000000004","nfm_reply":{"response_json":"{\"flow_token\":\"attendance_check-out_123\",\"km_travelled\":\"42\",\"night_halt\":\"yes\"}"},"context_id":"wamid.FLOW"}'
+```
+
+Wamock checks that `response_json` is valid, non-empty JSON object text but
+does not validate the Flow's business fields. Its bytes remain a JSON string
+inside the signed `interactive.nfm_reply` webhook. For outbound Flow and
+location requests, send the corresponding `interactive.type` values
+`flow` or `location_request_message` to the normal Graph `/messages` route;
+both are stored without translating their type in `/__mock/messages`.
 
 ### Tech Provider mode
 

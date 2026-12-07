@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 [semver](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **WhatsApp Flow and location-request interactive messages.** Graph sends
+  accept `location_request_message` and server-selected Flow `flow` payloads
+  with their native request shapes, validating the required action and Flow
+  parameters while retaining the exact payload in outbound history.
+- **Inbound Flow submissions.** `POST /__mock/inbound` accepts
+  `nfm_reply:{response_json}` and library mode exposes the same input as
+  `InboundOptions.nfmReply`. Wamock validates that the string contains a
+  non-empty JSON object, keeps it encoded as Meta sends it, and includes
+  optional `context_id` in the signed message webhook.
+
 ## [0.7.1] — 2026-10-25
 
 From a review of 0.7.0 with Codex.

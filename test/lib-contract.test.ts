@@ -215,6 +215,39 @@ describe('send() shapes', () => {
     expect(mock.expectSent({ type: 'interactive' }).payload).toHaveProperty('interactive')
   })
 
+  it('sends location requests and Flow payloads unchanged in library mode', async () => {
+    mock = await createWamock({ appSecret: 's', start: 1_750_000_000_000 })
+    await mock.inbound({ from: CUSTOMER, text: 'hola' })
+    const payloads = [
+      {
+        type: 'location_request_message',
+        body: { text: 'Share your current location.' },
+        action: { name: 'send_location' },
+      },
+      {
+        type: 'flow',
+        body: { text: 'Submit your checkout details.' },
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_id: '123456789',
+            flow_cta: 'Open form',
+            flow_token: 'attendance_check-out_123',
+            flow_action: 'navigate',
+            flow_action_payload: { screen: 'CHECKOUT' },
+          },
+        },
+      },
+    ]
+
+    for (const interactive of payloads) {
+      await mock.send({ to: CUSTOMER, interactive })
+    }
+
+    expect(mock.messages().map((message) => message.payload['interactive'])).toEqual(payloads)
+  })
+
   it('passes template components through untouched', async () => {
     mock = await createWamock({ appSecret: 's', start: 1_750_000_000_000 })
     await mock.approveTemplate({

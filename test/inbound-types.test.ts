@@ -147,89 +147,89 @@ describe('replies and quick replies', () => {
         },
       ],
     })
+  })
 
-    it('delivers an nfm_reply with its response_json string and context unchanged', async () => {
-      const responseJson =
-        '{"flow_token":"attendance_check-out_123","km_travelled":"42","night_halt":"yes","optional":null}'
-      const { e, lastMessage } = harness()
-      e.simulateInbound({
-        from: CUSTOMER,
-        contextId: 'wamid.FLOW',
-        message: {
-          type: 'interactive',
-          interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
+  it('delivers an nfm_reply with its response_json string and context unchanged', async () => {
+    const responseJson =
+      '{"flow_token":"attendance_check-out_123","km_travelled":"42","night_halt":"yes","optional":null}'
+    const { e, lastMessage } = harness()
+    e.simulateInbound({
+      from: CUSTOMER,
+      contextId: 'wamid.FLOW',
+      message: {
+        type: 'interactive',
+        interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
+      },
+    })
+
+    expect(await lastMessage()).toEqual(
+      expect.objectContaining({
+        type: 'interactive',
+        interactive: {
+          type: 'nfm_reply',
+          nfm_reply: { response_json: responseJson },
         },
-      })
+        context: { from: '15550001111', id: 'wamid.FLOW' },
+      }),
+    )
+  })
 
-      expect(await lastMessage()).toEqual(
-        expect.objectContaining({
-          type: 'interactive',
-          interactive: {
-            type: 'nfm_reply',
-            nfm_reply: { response_json: responseJson },
-          },
-          context: { from: '15550001111', id: 'wamid.FLOW' },
-        }),
-      )
+  it('keeps the Flow phone number private when username sharing rules hide it', async () => {
+    const { e, lastMessage } = harness()
+    e.simulateInbound({
+      from: CUSTOMER,
+      username: 'worker',
+      message: {
+        type: 'interactive',
+        interactive: { type: 'nfm_reply', nfm_reply: { response_json: '{"flow_token":"x"}' } },
+      },
     })
 
-    it('keeps the Flow phone number private when username sharing rules hide it', async () => {
-      const { e, lastMessage } = harness()
-      e.simulateInbound({
-        from: CUSTOMER,
-        username: 'worker',
-        message: {
-          type: 'interactive',
-          interactive: { type: 'nfm_reply', nfm_reply: { response_json: '{"flow_token":"x"}' } },
-        },
-      })
+    expect(await lastMessage()).not.toHaveProperty('from')
+  })
 
-      expect(await lastMessage()).not.toHaveProperty('from')
-    })
-
-    it.each(['', 'not json', '[]', '{}', 'null'])('rejects invalid Flow response_json %j', (responseJson) => {
-      const { e } = harness()
-      expect(() =>
-        e.simulateInbound({
-          from: CUSTOMER,
-          message: {
-            type: 'interactive',
-            interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
-          },
-        }),
-      ).toThrow()
-    })
-
-    it('signs the exact raw webhook bytes that carry the Flow response', async () => {
-      const deliveries: Array<{ body: string; signature: string | undefined }> = []
-      const e = new WamockEngine({
-        appSecret: 'flow-secret',
-        mode: 'frozen',
-        start: EPOCH,
-        transport: async (delivery) =>
-          void deliveries.push({ body: delivery.body, signature: delivery.signature }),
-      })
-      const responseJson = '{"flow_token":"x","km_travelled":"42"}'
+  it.each(['', 'not json', '[]', '{}', 'null'])('rejects invalid Flow response_json %j', (responseJson) => {
+    const { e } = harness()
+    expect(() =>
       e.simulateInbound({
         from: CUSTOMER,
         message: {
           type: 'interactive',
           interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
         },
-      })
-      e.clock.advance(0)
-      await e.settle()
+      }),
+    ).toThrow()
+  })
 
-      const delivery = deliveries[0]!
-      expect(verifySignature({
-        appSecret: 'flow-secret',
-        body: delivery.body,
-        header: delivery.signature,
-      })).toBe(true)
-      const parsed = JSON.parse(delivery.body)
-      expect(parsed.entry[0].changes[0].value.messages[0].interactive.nfm_reply.response_json)
-        .toBe(responseJson)
+  it('signs the exact raw webhook bytes that carry the Flow response', async () => {
+    const deliveries: Array<{ body: string; signature: string | undefined }> = []
+    const e = new WamockEngine({
+      appSecret: 'flow-secret',
+      mode: 'frozen',
+      start: EPOCH,
+      transport: async (delivery) =>
+        void deliveries.push({ body: delivery.body, signature: delivery.signature }),
     })
+    const responseJson = '{"flow_token":"x","km_travelled":"42"}'
+    e.simulateInbound({
+      from: CUSTOMER,
+      message: {
+        type: 'interactive',
+        interactive: { type: 'nfm_reply', nfm_reply: { response_json: responseJson } },
+      },
+    })
+    e.clock.advance(0)
+    await e.settle()
+
+    const delivery = deliveries[0]!
+    expect(verifySignature({
+      appSecret: 'flow-secret',
+      body: delivery.body,
+      header: delivery.signature,
+    })).toBe(true)
+    const parsed = JSON.parse(delivery.body)
+    expect(parsed.entry[0].changes[0].value.messages[0].interactive.nfm_reply.response_json)
+      .toBe(responseJson)
   })
 })
 

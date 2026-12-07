@@ -172,7 +172,7 @@ describe('the full lifecycle, with no network', () => {
         type: 'text',
         text: { body: 'hi' },
       })
-      return res.json().messages[0].id as string
+      return res.json<{ messages: Array<{ id: string }> }>().messages[0]!.id
     }
 
     const first = await run()
@@ -186,7 +186,14 @@ describe('the full lifecycle, with no network', () => {
     const pnid = engine.state.defaultPhoneNumberId
     engine.deliverer.setTransport(inProcessTransport(async (delivery) => {
       const value = delivery.payload.entry[0]!.changes[0]!.value
-      if ('messages' in value && value.messages?.[0]?.interactive) {
+      const firstMessage =
+        'messages' in value && Array.isArray(value['messages']) ? value['messages'][0] : undefined
+      if (
+        firstMessage !== undefined &&
+        firstMessage !== null &&
+        typeof firstMessage === 'object' &&
+        'interactive' in firstMessage
+      ) {
         engine.sendMessage(pnid, {
           messaging_product: 'whatsapp',
           to: CUSTOMER,
@@ -212,5 +219,59 @@ describe('the full lifecycle, with no network', () => {
       type: 'text',
       payload: { text: { body: 'Check-out details recorded.' } },
     })
+  })
+
+  it('accepts both new interactive sends through the real Graph HTTP route', async () => {
+    const pnid = engine.state.defaultPhoneNumberId
+    await post('/__mock/inbound', { from: CUSTOMER, text: 'hola' })
+
+    const payloads = [
+      {
+        type: 'location_request_message',
+        body: { text: 'Check-in recorded. Please share your current location.' },
+        action: { name: 'send_location' },
+      },
+      {
+        type: 'flow',
+        body: { text: 'Submit your distance travelled and night halt details.' },
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_id: '123456789',
+            flow_cta: 'Open form',
+            flow_token: 'attendance_check-out_123',
+            flow_action: 'navigate',
+            flow_action_payload: { screen: 'CHECKOUT', data: { optional: 'initial data' } },
+          },
+        },
+      },
+    ]
+
+    const responses: LightMyRequestResponse[] = []
+    for (const interactive of payloads) {
+      responses.push(await post(`/v19.0/${pnid}/messages`, {
+        messaging_product: 'whatsapp',
+        to: CUSTOMER,
+        type: 'interactive',
+        interactive,
+      }))
+    }
+
+    expect(responses.map((response) => response.statusCode)).toEqual([200, 200])
+    const sentIds = responses.map((response) =>
+      response.json<{ messages: Array<{ id: string }> }>().messages[0]!.id,
+    )
+    const messages = await app.inject({ method: 'GET', url: '/__mock/messages' })
+    const outbound = messages.json().messages
+    expect(outbound.map((message: { id: string }) => message.id)).toEqual(sentIds)
+    expect(outbound.map((message: { payload: Record<string, unknown> }) => message.payload['interactive']))
+      .toEqual(payloads)
+
+    await advance(1000)
+    const statusPayloads = inbox.map(valueOf).filter((value) => value.statuses)
+    expect(statusPayloads).toHaveLength(4)
+    expect(statusPayloads.map((value) => value.statuses[0].status))
+      .toEqual(['sent', 'sent', 'delivered', 'delivered'])
   })
 })
